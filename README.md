@@ -119,21 +119,27 @@ Plotwist is an interactive book recommendation website developed using Python an
 
 The website allows users to explore featured books, search for books they enjoyed, and discover similar titles.
 
-### How to Access the Website
+### Use the Website
 
-First, complete the environment setup instructions above.
+**Live version:** https://dtsc-2302-book-recommender.streamlit.app/
 
-Then launch the Streamlit application from the project folder:
+No setup needed. Open the link, pick a book you liked and click **Find my next read**.
+
+### Run It Locally (for development)
+
+To test changes before pushing them, run the app on your own computer.
+
+1. Complete the environment setup instructions above.
+2. The book embeddings file (`data/processed/semantic_search/plotwist_embeddings.npy`, 43 MB) is stored with [Git LFS](https://git-lfs.com/). Git for Windows and GitHub Desktop include Git LFS, so it downloads automatically. On macOS/Linux, install Git LFS if needed (e.g. `brew install git-lfs`), then run `git lfs install` and `git lfs pull` once. If the file is only a few lines of text instead of 43 MB, the app cannot start.
+3. Launch the Streamlit application from the project folder:
 
 ```bash
 python -m streamlit run app.py
 ```
 
-Open your browser and visit:
+The website opens at http://localhost:8501.
 
-http://localhost:8501
-
-The website should open automatically when Streamlit starts.
+The live version is hosted on Streamlit Community Cloud. It runs `deployment/plotwist.py` and installs the lighter `deployment/requirements.txt`.
 
 ### Website Features
 
