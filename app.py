@@ -3,6 +3,7 @@ from urllib.parse import quote_plus
 import numpy as np
 import polars as pl
 from pathlib import Path
+from scripts.recommender import recommend_by_book
 
 @st.cache_resource
 def load_recommendation_data_v2():
@@ -17,35 +18,47 @@ def load_recommendation_data_v2():
     return books, embeddings
 
 def get_ai_recommendations(selected_title, books, embeddings, top_k=5):
-    titles = books["title"].to_list()
+    matching = books.filter(pl.col("title") == selected_title)
 
-    try:
-        selected_index = titles.index(selected_title)
-    except ValueError:
+    if matching.is_empty():
         return []
 
-    # Embeddings were already normalized during generation.
-    similarities = embeddings @ embeddings[selected_index]
+    selected_id = str(matching["book_id"][0])
 
-    # Rank books from most similar to least similar.
-    ranked_indices = np.argsort(similarities)[::-1]
+    # Use your teammate's recommendation algorithm.
+    results = recommend_by_book(
+        book_id=selected_id,
+        books=books,
+        norm_embeddings=embeddings,
+        top_k=top_k + 20,
+        penalty_weight=0.0,
+        rating_weight=0.0,
+    )
 
     recommendations = []
     seen_titles = {selected_title.casefold()}
 
-    for index in ranked_indices:
-        if index == selected_index:
-            continue
+    for result in results.iter_rows(named=True):
+        title = result["title"]
 
-        title = books["title"][int(index)]
         if not title or title.casefold() in seen_titles:
             continue
 
         seen_titles.add(title.casefold())
 
+        matching_book = books.filter(
+            pl.col("book_id") == result["book_id"]
+        )
+
+        author = (
+            matching_book["author_name"][0]
+            if matching_book.height > 0
+            else "Unknown Author"
+        )
+
         recommendations.append({
             "title": title,
-            "author": books["author_name"][int(index)]
+            "author": author,
         })
 
         if len(recommendations) == top_k:
@@ -508,9 +521,23 @@ if "selected_book" in st.session_state:
                 with st.expander("View details"):
                     st.write(f"**Title:** {title}")
                     st.write(f"**Author:** {author}")
-                    st.caption(
-                        "Full book descriptions coming soon."
+
+                    matching_books = recommendation_books.filter(
+                        pl.col("title") == title
                     )
+
+                    if matching_books.height > 0:
+                        details = matching_books.row(0, named=True)
+
+                        description = details.get("description")
+
+                        if description is not None and str(description).strip():
+                            st.write("**Description:**")
+                            st.write(description)
+                        else:
+                            st.caption("No description available.")
+                    else:
+                        st.caption("Book details unavailable.")
                 
                 # Automatically generate shopping links
                 search = quote_plus(f"{title} {author}")
@@ -589,7 +616,8 @@ if st.session_state.reading_list:
             with st.container(border=True):
 
                 # Display cover if available
-                cover = book_covers.get(title)
+                book_id = book_id_lookup.get(title)
+                cover = ai_book_covers.get(book_id)
 
                 if cover:
                     st.image(cover, width="stretch")
