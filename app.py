@@ -1,5 +1,57 @@
 import streamlit as st
 from urllib.parse import quote_plus
+import numpy as np
+import polars as pl
+from pathlib import Path
+
+@st.cache_resource
+def load_recommendation_data_v2():
+    folder = Path("data/processed/semantic_search")
+
+    books = pl.read_parquet(folder / "plotwist_books.parquet")
+    embeddings = np.load(folder / "plotwist_embeddings.npy")
+
+    if len(books) != len(embeddings):
+        raise ValueError("Book and embedding counts do not match.")
+
+    return books, embeddings
+
+def get_ai_recommendations(selected_title, books, embeddings, top_k=5):
+    titles = books["title"].to_list()
+
+    try:
+        selected_index = titles.index(selected_title)
+    except ValueError:
+        return []
+
+    # Embeddings were already normalized during generation.
+    similarities = embeddings @ embeddings[selected_index]
+
+    # Rank books from most similar to least similar.
+    ranked_indices = np.argsort(similarities)[::-1]
+
+    recommendations = []
+    seen_titles = {selected_title.casefold()}
+
+    for index in ranked_indices:
+        if index == selected_index:
+            continue
+
+        title = books["title"][int(index)]
+        if not title or title.casefold() in seen_titles:
+            continue
+
+        seen_titles.add(title.casefold())
+
+        recommendations.append({
+            "title": title,
+            "author": books["author_name"][int(index)]
+        })
+
+        if len(recommendations) == top_k:
+            break
+
+    return recommendations
 
 st.set_page_config(
     page_title="Plotwist | Find Your Next Read",
@@ -12,6 +64,10 @@ st.set_page_config(
 if "reading_list" not in st.session_state:
     st.session_state.reading_list = []
     
+
+# Track reading status for saved books
+if "reading_status" not in st.session_state:
+    st.session_state.reading_status = {}   
 
 # Display notifications after page refreshes
 if "notification" in st.session_state:
@@ -309,9 +365,30 @@ books = [
     "The Couple Next Door"
 ]
 
+recommendation_books, recommendation_embeddings = load_recommendation_data_v2()
+
+@st.cache_data
+def load_book_covers():
+    folder = Path("data/processed/semantic_search")
+    covers = pl.read_parquet(folder / "plotwist_covers.parquet")
+
+    return dict(zip(
+        covers["book_id"].cast(pl.Utf8).to_list(),
+        covers["image_url"].to_list()
+    ))
+
+ai_book_covers = load_book_covers()
+
+book_id_lookup = dict(zip(
+    recommendation_books["title"].to_list(),
+    recommendation_books["book_id"].cast(pl.Utf8).to_list()
+))
+
+book_titles = recommendation_books["title"].to_list()
+
 book = st.selectbox(
     "What book did you love?",
-    options=books,
+    options=book_titles,
     index=None,
     placeholder="Search for a book you enjoyed..."
 )
@@ -378,25 +455,27 @@ if "selected_book" in st.session_state:
 
     st.divider()
     st.markdown(f"## Because you liked *{selected}*")
-    st.caption("Preview recommendations — AI model not connected yet.")
+    st.caption("AI-powered recommendations based on book description similarity.")
 
-    results = recommendations.get(
+    ai_results = get_ai_recommendations(
         selected,
-        [
-            ("Gone Girl", "Gillian Flynn"),
-            ("The Silent Patient", "Alex Michaelides"),
-            ("The Guest List", "Lucy Foley"),
-            ("Sharp Objects", "Gillian Flynn"),
-            ("The Girl on the Train", "Paula Hawkins")
-        ]
+        recommendation_books,
+        recommendation_embeddings,
+        top_k=5
     )
+
+    results = [
+        (item["title"], item["author"])
+        for item in ai_results
+    ]
 
     columns = st.columns(5, gap="medium")
 
     for i, (title, author) in enumerate(results):
         with columns[i]:
             with st.container(border=True):
-                cover = book_covers.get(title)
+                book_id = book_id_lookup.get(title)
+                cover = ai_book_covers.get(book_id)
 
                 if cover:
                     st.image(cover, width="stretch")
@@ -468,6 +547,32 @@ st.divider()
 st.markdown("## ♡ Your Reading List")
 st.caption("Your personal collection of books to read next.")
 
+
+# Reading progress summary
+status_counts = {
+    "Want to Read": 0,
+    "Currently Reading": 0,
+    "Finished": 0
+}
+
+for saved_book in st.session_state.reading_list:
+    status = st.session_state.reading_status.get(
+        saved_book, "Want to Read"
+    )
+    status_counts[status] += 1
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.metric("📚 Want to Read", status_counts["Want to Read"])
+
+with col2:
+    st.metric("📖 Currently Reading", status_counts["Currently Reading"])
+
+with col3:
+    st.metric("✓ Finished", status_counts["Finished"])
+
+
 if st.session_state.reading_list:
 
     st.markdown(
@@ -493,20 +598,50 @@ if st.session_state.reading_list:
 
                 st.markdown(f"**{title}**")
                 st.caption(author)
+                
+                # Reading status tracker
+                book_key = (title, author)
 
+                status_options = [
+                    "Want to Read",
+                    "Currently Reading",
+                    "Finished"
+                ]
+
+                current_status = st.session_state.reading_status.get(
+                    book_key, "Want to Read"
+                )
+
+                new_status = st.selectbox(
+                    "Reading status",
+                    status_options,
+                    index=status_options.index(current_status),
+                    key=f"status_{i}_{title}"
+                )
+
+                st.session_state.reading_status[book_key] = new_status
+
+                
                 if st.button(
                     "Remove",
                     key=f"remove_saved_{i}",
                     use_container_width=True
                 ):
-                    
+
                     st.session_state.reading_list.remove(
                         (title, author)
                     )
+
+                    # Remove the book's reading status
+                    st.session_state.reading_status.pop(
+                        (title, author), None
+                    )
+
                     st.session_state.notification = (
                         f"Removed {title} from your reading list."
                     )
                     st.rerun()
+
 
 
 else:
