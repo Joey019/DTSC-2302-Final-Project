@@ -326,11 +326,11 @@ st.markdown("## Featured Thrillers")
 st.caption("Handpicked stories for your next reading obsession.")
 
 featured_books = [
-    ("The Silent Patient", "Alex Michaelides", "Psychological Thriller", "9781250301697"),
     ("Gone Girl", "Gillian Flynn", "Mystery Thriller", "9780307588371"),
-    ("The Guest List", "Lucy Foley", "Crime Mystery", "9780062868930"),
-    ("Sharp Objects", "Gillian Flynn", "Psychological Mystery", "9780307341556"),
-    ("The Girl on the Train", "Paula Hawkins", "Suspense Thriller", "9781594634024")
+    ("The Secret History", "Donna Tartt", "Literary Mystery", "9781400031702"),
+    ("Before I Go to Sleep", "S.J. Watson", "Psychological Thriller", "9780062060563"),
+    ("Doctor Sleep", "Stephen King", "Supernatural Thriller", "9781476727653"),
+    ("The Gingerbread Girl", "Stephen King", "Suspense Thriller", ""),
 ]
 
 featured_columns = st.columns(5, gap="medium")
